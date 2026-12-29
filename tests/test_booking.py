@@ -1,8 +1,10 @@
 """Tests for the lab equipment booking module."""
 
+import json
+
 import pytest
 
-from booking import Booking, available_hours, reserve_equipment
+from booking import Booking, available_hours, reserve_equipment, save_bookings
 
 
 def test_booking_creation_normalizes_whitespace() -> None:
@@ -118,3 +120,48 @@ def test_available_hours_returns_free_gaps() -> None:
 def test_available_hours_rejects_empty_equipment_id() -> None:
     with pytest.raises(ValueError, match="equipment_id"):
         available_hours([], "   ")
+
+
+def test_save_bookings_passes_json_to_injected_writer() -> None:
+    written: list[tuple[str, str]] = []
+
+    def fake_write(path: str, text: str) -> None:
+        written.append((path, text))
+
+    bookings = [
+        Booking("SCOPE-01", "Ayesha", 9, 11),
+        Booking("CNC-02", "Bilal", 13, 15),
+    ]
+    payload = save_bookings(bookings, "bookings.json", write=fake_write)
+
+    assert len(written) == 1
+    assert written[0][0] == "bookings.json"
+    assert written[0][1] == payload
+    assert json.loads(payload) == [
+        {"equipment_id": "SCOPE-01", "member": "Ayesha", "start_hour": 9, "end_hour": 11},
+        {"equipment_id": "CNC-02", "member": "Bilal", "start_hour": 13, "end_hour": 15},
+    ]
+
+
+def test_save_bookings_empty_list_writes_empty_json_array() -> None:
+    written: list[tuple[str, str]] = []
+
+    def fake_write(path: str, text: str) -> None:
+        written.append((path, text))
+
+    payload = save_bookings([], "empty.json", write=fake_write)
+
+    assert payload == "[]\n"
+    assert written == [("empty.json", "[]\n")]
+
+
+def test_save_bookings_rejects_empty_path_without_writing() -> None:
+    written: list[tuple[str, str]] = []
+
+    def fake_write(path: str, text: str) -> None:
+        written.append((path, text))
+
+    with pytest.raises(ValueError, match="path"):
+        save_bookings([Booking("SCOPE-01", "Ayesha", 9, 11)], "   ", write=fake_write)
+
+    assert written == []
