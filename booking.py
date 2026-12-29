@@ -1,10 +1,13 @@
 """Department lab equipment booking module."""
 
-from collections.abc import Sequence
-from dataclasses import dataclass
+import json
+from collections.abc import Callable, Sequence
+from dataclasses import asdict, dataclass
 
 MIN_HOUR: int = 0
 MAX_HOUR: int = 24
+
+Writer = Callable[[str, str], None]
 
 
 def _require_non_empty(value: str, field_name: str) -> str:
@@ -92,3 +95,21 @@ def available_hours(bookings: Sequence[Booking], equipment_id: str) -> list[tupl
     if cursor < MAX_HOUR:
         free.append((cursor, MAX_HOUR))
     return free
+
+
+def write_file(path: str, text: str) -> None:
+    """Write text content to disk encoded as UTF-8."""
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(text)
+
+
+def save_bookings(
+    bookings: Sequence[Booking],
+    path: str,
+    write: Writer = write_file,
+) -> str:
+    """Serialize bookings to JSON and persist them using the injected writer."""
+    target_path = _require_non_empty(path, "path")
+    payload = json.dumps([asdict(booking) for booking in bookings], indent=2) + "\n"
+    write(target_path, payload)
+    return payload
