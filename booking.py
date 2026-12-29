@@ -3,6 +3,39 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+MIN_HOUR: int = 0
+MAX_HOUR: int = 24
+
+
+def _require_non_empty(value: str, field_name: str) -> str:
+    """Validate that a string argument is non-empty and return its trimmed form."""
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{field_name} must be a non-empty string")
+    return value.strip()
+
+
+def _validate_hours(start_hour: int, end_hour: int) -> None:
+    """Validate that [start_hour, end_hour) is a non-empty integer interval within 0..24."""
+    if isinstance(start_hour, bool) or not isinstance(start_hour, int):
+        raise ValueError("start_hour must be an integer")
+    if isinstance(end_hour, bool) or not isinstance(end_hour, int):
+        raise ValueError("end_hour must be an integer")
+    if start_hour < MIN_HOUR or start_hour >= MAX_HOUR:
+        raise ValueError(f"start_hour must be between {MIN_HOUR} and {MAX_HOUR - 1}")
+    if end_hour <= MIN_HOUR or end_hour > MAX_HOUR:
+        raise ValueError(f"end_hour must be between {MIN_HOUR + 1} and {MAX_HOUR}")
+    if start_hour >= end_hour:
+        raise ValueError("end_hour must be greater than start_hour")
+
+
+def _overlaps(first: "Booking", second: "Booking") -> bool:
+    """Return True if two bookings reserve the same equipment over overlapping hours."""
+    return (
+        first.equipment_id == second.equipment_id
+        and first.start_hour < second.end_hour
+        and second.start_hour < first.end_hour
+    )
+
 
 @dataclass(frozen=True)
 class Booking:
@@ -14,22 +47,11 @@ class Booking:
     end_hour: int
 
     def __post_init__(self) -> None:
-        if not isinstance(self.equipment_id, str) or not self.equipment_id.strip():
-            raise ValueError("equipment_id must be a non-empty string")
-        if not isinstance(self.member, str) or not self.member.strip():
-            raise ValueError("member must be a non-empty string")
-        if isinstance(self.start_hour, bool) or not isinstance(self.start_hour, int):
-            raise ValueError("start_hour must be an integer")
-        if isinstance(self.end_hour, bool) or not isinstance(self.end_hour, int):
-            raise ValueError("end_hour must be an integer")
-        if self.start_hour < 0 or self.start_hour >= 24:
-            raise ValueError("start_hour must be between 0 and 23")
-        if self.end_hour <= 0 or self.end_hour > 24:
-            raise ValueError("end_hour must be between 1 and 24")
-        if self.start_hour >= self.end_hour:
-            raise ValueError("end_hour must be greater than start_hour")
-        object.__setattr__(self, "equipment_id", self.equipment_id.strip())
-        object.__setattr__(self, "member", self.member.strip())
+        clean_equipment = _require_non_empty(self.equipment_id, "equipment_id")
+        clean_member = _require_non_empty(self.member, "member")
+        _validate_hours(self.start_hour, self.end_hour)
+        object.__setattr__(self, "equipment_id", clean_equipment)
+        object.__setattr__(self, "member", clean_member)
 
 
 def reserve_equipment(
@@ -47,9 +69,7 @@ def reserve_equipment(
         end_hour=end_hour,
     )
     for existing in bookings:
-        if existing.equipment_id == candidate.equipment_id and (
-            existing.start_hour < candidate.end_hour and candidate.start_hour < existing.end_hour
-        ):
+        if _overlaps(existing, candidate):
             raise ValueError(
                 f"equipment '{candidate.equipment_id}' is already booked during "
                 f"{existing.start_hour}:00-{existing.end_hour}:00"
@@ -60,19 +80,15 @@ def reserve_equipment(
 
 def available_hours(bookings: Sequence[Booking], equipment_id: str) -> list[tuple[int, int]]:
     """Return unbooked [start, end) hour ranges for an equipment item across the 0..24 day."""
-    if not isinstance(equipment_id, str) or not equipment_id.strip():
-        raise ValueError("equipment_id must be a non-empty string")
-    target = equipment_id.strip()
-    reserved = sorted(
-        (b.start_hour, b.end_hour) for b in bookings if b.equipment_id == target
-    )
+    target = _require_non_empty(equipment_id, "equipment_id")
+    reserved = sorted((b.start_hour, b.end_hour) for b in bookings if b.equipment_id == target)
     free: list[tuple[int, int]] = []
-    cursor = 0
+    cursor = MIN_HOUR
     for start, end in reserved:
         if start > cursor:
             free.append((cursor, start))
         if end > cursor:
             cursor = end
-    if cursor < 24:
-        free.append((cursor, 24))
+    if cursor < MAX_HOUR:
+        free.append((cursor, MAX_HOUR))
     return free
